@@ -370,14 +370,20 @@ function render(rows){
   }).join("");
 }
 
+// Igual que lib/texto.ts: sin acentos ni mayúsculas, por palabras en cualquier orden.
+function normalizarBusqueda(t){
+  return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
 function applyFilters(){
-  const q = document.getElementById("buscador").value.trim().toLowerCase();
+  const palabras = normalizarBusqueda(document.getElementById("buscador").value).split(/\s+/).filter(Boolean);
   const cat = document.getElementById("filtroCategoria").value;
   const estado = document.getElementById("filtroEstado").value;
   const rows = FAKE_ROWS.filter(r => {
     if (cat && r.categoria !== cat) return false;
     if (estado && r.estado !== estado) return false;
-    if (q && !(r.solicitante.toLowerCase().includes(q) || r.solicitud.toLowerCase().includes(q))) return false;
+    const texto = normalizarBusqueda(r.solicitante + " " + r.solicitud);
+    if (!palabras.every(p => texto.includes(p))) return false;
     return true;
   });
   render(rows);

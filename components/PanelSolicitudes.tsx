@@ -20,6 +20,7 @@ import SyncStatus from "@/components/SyncStatus";
 import IconoIA from "@/components/IconoIA";
 import CorreoBody from "@/components/CorreoBody";
 import { useAuth } from "@/lib/auth";
+import { coincideBusqueda, palabrasBusqueda } from "@/lib/texto";
 
 const AGREGAR_CATEGORIA = "__agregar_categoria__";
 
@@ -259,24 +260,24 @@ export default function PanelSolicitudes() {
   }
 
   const filtered = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
+    // Sin acentos ni mayúsculas, y por palabras en cualquier orden (ver lib/texto).
+    const palabras = palabrasBusqueda(busqueda);
     return rows.filter((r) => {
       if (filtroAnio && String(r.anio) !== filtroAnio) return false;
       if (filtroCuatrimestre && String(r.cuatrimestre) !== filtroCuatrimestre)
         return false;
       if (filtroEstado && r.estado !== filtroEstado) return false;
-      if (q) {
-        const campos = [
+      if (
+        !coincideBusqueda(palabras, [
           r.nombre_solicitante,
           r.solicitud,
           r.categoria,
           r.subcategoria,
           r.observaciones,
           r.nombre_archivo,
-        ];
-        const matchea = campos.some((c) => (c ?? "").toLowerCase().includes(q));
-        if (!matchea) return false;
-      }
+        ])
+      )
+        return false;
       return true;
     });
   }, [rows, filtroAnio, filtroCuatrimestre, filtroEstado, busqueda]);

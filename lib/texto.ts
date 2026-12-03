@@ -59,3 +59,33 @@ export function cortarCadenaReenviada(texto: string): string {
   if (corte <= 0) return texto;
   return normalizado.slice(0, corte).trim();
 }
+
+// Normaliza texto para BUSCAR (nunca para mostrar ni guardar): saca
+// acentos y diéresis (NFD + quitar diacríticos), pasa a minúsculas y
+// recorta espacios. Así "avila" encuentra "Ávila" y "GARCIA" encuentra
+// "García". Ojo: la ñ también queda como n ("nunez" encuentra "Núñez"),
+// que en un buscador es lo deseable.
+export function normalizarBusqueda(texto: string | null | undefined): string {
+  return (texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+// Parte lo que tipeó el usuario en palabras ya normalizadas.
+export function palabrasBusqueda(q: string): string[] {
+  return normalizarBusqueda(q).split(/\s+/).filter(Boolean);
+}
+
+// true si TODAS las palabras aparecen en alguno de los campos, en
+// cualquier orden: "romero luis" encuentra "Luis Raúl Romero Ávila".
+// Sin palabras (búsqueda vacía) siempre coincide.
+export function coincideBusqueda(
+  palabras: string[],
+  campos: (string | null | undefined)[]
+): boolean {
+  if (palabras.length === 0) return true;
+  const texto = campos.map(normalizarBusqueda).join(" ");
+  return palabras.every((p) => texto.includes(p));
+}
