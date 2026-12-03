@@ -19,6 +19,7 @@ import SolicitudForm from "@/components/SolicitudForm";
 import SyncStatus from "@/components/SyncStatus";
 import IconoIA from "@/components/IconoIA";
 import CorreoBody from "@/components/CorreoBody";
+import UnirPedidos from "@/components/UnirPedidos";
 import { useAuth } from "@/lib/auth";
 import { coincideBusqueda, palabrasBusqueda } from "@/lib/texto";
 
@@ -125,6 +126,9 @@ export default function PanelSolicitudes() {
   // ninguna. Vive acá (no en cada FilaSolicitud) para poder cerrar
   // cualquier otra fila abierta cuando se abre una nueva.
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  // Se incrementa al unir pedidos para remontar el detalle abierto con los
+  // datos ya fusionados (el formulario guarda su estado al abrirse).
+  const [aperturaN, setAperturaN] = useState(0);
 
   const [colsVisibles, setColsVisibles] = useState<Set<string>>(
     () => new Set(COLUMNAS_DEFAULT)
@@ -232,6 +236,13 @@ export default function PanelSolicitudes() {
       return;
     }
     await load();
+  }
+
+  // Después de unir dos pedidos: recargar y dejar abierto el que quedó.
+  async function handleUnido(idQueQueda: string) {
+    await load();
+    setEditandoId(idQueQueda);
+    setAperturaN((n) => n + 1);
   }
 
   async function handleDelete(id: string) {
@@ -410,6 +421,9 @@ export default function PanelSolicitudes() {
                 onCerrarEdicion={() => setEditandoId(null)}
                 tieneCorreo={pedidosConCorreo.has(row.id) && !pedidosConRespuesta.has(row.id)}
                 tieneRespuesta={pedidosConRespuesta.has(row.id)}
+                todos={rows}
+                onUnido={handleUnido}
+                aperturaN={aperturaN}
               />
             ))}
           </tbody>
@@ -445,6 +459,9 @@ function FilaSolicitud({
   onCerrarEdicion,
   tieneCorreo,
   tieneRespuesta,
+  todos,
+  onUnido,
+  aperturaN,
 }: {
   row: Solicitud;
   onUpdate: (id: string, patch: Partial<Solicitud>) => Promise<void>;
@@ -456,6 +473,9 @@ function FilaSolicitud({
   onCerrarEdicion: () => void;
   tieneCorreo: boolean;
   tieneRespuesta: boolean;
+  todos: Solicitud[];
+  onUnido: (idQueQueda: string) => Promise<void>;
+  aperturaN: number;
 }) {
   const colSpanTotal = colsVisibles.size;
 
@@ -518,12 +538,15 @@ function FilaSolicitud({
       )}
       {editando && (
         <FilaSolicitudEdicion
+          key={aperturaN}
           row={row}
           onUpdate={onUpdate}
           onDelete={onDelete}
           onCerrar={onCerrarEdicion}
           colSpan={colSpanTotal}
           puedeEditar={puedeEditar}
+          todos={todos}
+          onUnido={onUnido}
         />
       )}
     </>
@@ -537,6 +560,8 @@ function FilaSolicitudEdicion({
   onCerrar,
   colSpan,
   puedeEditar,
+  todos,
+  onUnido,
 }: {
   row: Solicitud;
   onUpdate: (id: string, patch: Partial<Solicitud>) => Promise<void>;
@@ -544,6 +569,8 @@ function FilaSolicitudEdicion({
   onCerrar: () => void;
   colSpan: number;
   puedeEditar: boolean;
+  todos: Solicitud[];
+  onUnido: (idQueQueda: string) => Promise<void>;
 }) {
   const [nombreSolicitante, setNombreSolicitante] = useState(row.nombre_solicitante);
   const [categoria, setCategoria] = useState(row.categoria ?? "");
@@ -591,6 +618,8 @@ function FilaSolicitudEdicion({
   // es estado de este componente.
   const [abierto, setAbierto] = useState<PedidoEvento | "recepcion" | null>(null);
   const [guardandoBorrador, setGuardandoBorrador] = useState(false);
+  // "Unir con otro pedido" desplegado (ver UnirPedidos).
+  const [uniendoPedido, setUniendoPedido] = useState(false);
 
   useEffect(() => {
     // es_respuesta_pedido=false: si este pedido también tiene un correo de
@@ -603,6 +632,10 @@ function FilaSolicitudEdicion({
       .select("id, cuerpo_resumen, cuerpo_html, cuerpo_editado, asunto, remitente, destinatario, fecha_correo")
       .eq("pedido_id", row.id)
       .eq("es_respuesta_pedido", false)
+      // Si por algún motivo hubiera más de un mail de origen (ej. pedidos
+      // unidos), el origen es el más antiguo.
+      .order("fecha_correo", { ascending: true })
+      .limit(1)
       .maybeSingle()
       .then(({ data }) => setMailOrigen(data));
   }, [row.id]);
@@ -1199,7 +1232,35 @@ function FilaSolicitudEdicion({
           </p>
         )}
 
-        <LineaTiempoPedido row={row} eventos={eventos} onAbrir={setAbierto} />
+        <LineaTiempoPedido
+          row={row}
+          eventos={eventos}
+          onAbrir={setAbierto}
+          accion={
+            puedeEditar && !uniendoPedido ? (
+              <button
+                type="button"
+                onClick={() => setUniendoPedido(true)}
+                className="rounded-md border border-[var(--border-2)] px-2 py-0.5 text-xs text-[var(--muted-2)] hover:bg-[var(--surface-2)]"
+                title="Unir este pedido con otro que es parte de la misma secuencia de mails"
+              >
+                Unir con otro pedido
+              </button>
+            ) : null
+          }
+        />
+
+        {puedeEditar && uniendoPedido && (
+          <UnirPedidos
+            row={row}
+            todos={todos}
+            onCancelar={() => setUniendoPedido(false)}
+            onUnido={(id) => {
+              setUniendoPedido(false);
+              onUnido(id);
+            }}
+          />
+        )}
 
         {abierto && (
           <PopupEventoPedido
@@ -1339,10 +1400,13 @@ function LineaTiempoPedido({
   row,
   eventos,
   onAbrir,
+  accion,
 }: {
   row: Solicitud;
   eventos: PedidoEvento[];
   onAbrir: (item: PedidoEvento | "recepcion") => void;
+  // Botón opcional a la derecha del título (ej. "Unir con otro pedido").
+  accion?: ReactNode;
 }) {
   // Primer punto "Respuesta final" (el cierre): desde ahí en adelante los
   // puntos se pintan distinto (intercambios posteriores al cierre).
@@ -1351,7 +1415,10 @@ function LineaTiempoPedido({
   );
   return (
     <div className="mt-5">
-      <p className="mb-3 text-sm text-[var(--muted)]">Línea de tiempo</p>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="text-sm text-[var(--muted)]">Línea de tiempo</p>
+        {accion}
+      </div>
       {/* Ocupa todo el ancho sin scroll: los conectores se achican para
           que entren todos los puntos (overflow-x solo como último recurso). */}
       <div className="flex w-full items-start overflow-x-auto pb-2">
