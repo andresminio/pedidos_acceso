@@ -54,6 +54,32 @@ _HTML_SALTOS_RE = re.compile(
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
+# Peso muerto que NO se ve al mostrar el mail y que, en mails armados
+# desde Word/Outlook, puede ocupar decenas de miles de caracteres antes
+# del texto real (definiciones de fuentes "mso-*", etc.). Se saca ANTES de
+# aplicar el tope MAX_HTML_CHARS: si no, el corte caía en medio de un
+# <style> y no se guardaba nada del contenido (el panel lo mostraba vacío).
+_HTML_PESO_MUERTO_RES = [
+    re.compile(r"<head\b[^>]*>.*?</head\s*>", re.IGNORECASE | re.DOTALL),
+    re.compile(r"<(style|script|xml)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL),
+    # Comentarios, incluidos los condicionales de Office (<!--[if ...]>...<![endif]-->).
+    re.compile(r"<!--.*?-->", re.DOTALL),
+    re.compile(r"<!\[if[^\]]*\]>.*?<!\[endif\]>", re.IGNORECASE | re.DOTALL),
+    # Tags con prefijo de Office (<o:p>, </o:p>, <v:shape ...>, <w:...>).
+    re.compile(r"</?[ovw]:[^>]*>", re.IGNORECASE),
+]
+
+
+def _limpiar_html(contenido_html: str) -> str:
+    """Saca lo que no se ve (estilos, scripts, comentarios, XML de Office)
+    sin tocar el resto del HTML. El saneado de verdad lo sigue haciendo el
+    frontend con dompurify; esto es para no desperdiciar el tope de
+    caracteres en cosas invisibles."""
+    for patron in _HTML_PESO_MUERTO_RES:
+        contenido_html = patron.sub("", contenido_html)
+    return contenido_html
+
+
 def _html_a_texto(contenido_html: str) -> str:
     """
     Conversión liviana de HTML a texto plano — sin dependencias extra
@@ -141,14 +167,16 @@ def _extract_body(msg: email.message.Message) -> tuple[str, str | None, bool]:
 
     body = _sacar_banner_seguridad(body)
 
-    # El HTML se guarda aparte (sin tocar sus etiquetas) para poder
-    # mostrar el correo formateado en el panel — el saneado real (sacar
-    # <script>/<style>, estilos inline, etc.) se hace del lado del
-    # frontend con dompurify antes de renderizarlo, acá solo se saca el
-    # banner de seguridad como mejor esfuerzo.
+    # El HTML se guarda aparte para poder mostrar el correo formateado en
+    # el panel — el saneado real (estilos inline, tags no permitidos, etc.)
+    # se hace del lado del frontend con dompurify antes de renderizarlo.
+    # Acá se saca el banner de seguridad y el peso muerto invisible
+    # (<style>, <head>, comentarios de Office) ANTES de recortar, para que
+    # el tope de caracteres se use en contenido y no en CSS de Word.
     html_final: str | None = None
     if body_html.strip():
-        html_final = _sacar_banner_seguridad(body_html).strip()[:MAX_HTML_CHARS] or None
+        limpio = _limpiar_html(_sacar_banner_seguridad(body_html))
+        html_final = limpio.strip()[:MAX_HTML_CHARS] or None
 
     return body.strip()[:MAX_BODY_CHARS], html_final, tiene_adjuntos
 

@@ -113,7 +113,11 @@ export default function CorreoBody({
         const contenedor = document.createElement("div");
         contenedor.innerHTML = limpio;
         recortarCadenaEnHtml(contenedor);
-        setHtmlSaneado(contenedor.innerHTML);
+        // Respaldo: si el HTML no tiene texto visible (ej. mails de Word
+        // cuyo HTML quedó recortado en medio de un <style> al guardarse),
+        // se muestra el texto plano en vez de una caja vacía.
+        const tieneTextoVisible = (contenedor.textContent ?? "").trim().length > 0;
+        setHtmlSaneado(tieneTextoVisible ? contenedor.innerHTML : null);
       });
     } else {
       setHtmlSaneado(null);
