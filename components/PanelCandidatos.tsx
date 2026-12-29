@@ -518,6 +518,7 @@ export default function PanelCandidatos() {
             categorias={categorias}
             onNuevaCategoria={(c) => setCategorias((prev) => [...new Set([...prev, c])].sort((a, b) => a.localeCompare(b, "es")))}
             onDescartar={() => handleDescartar(row)}
+            onPasarAVincular={() => handlePasarAVincular(row)}
             onCargar={(campos) => handleCargar(row, campos)}
           />
         ))}
@@ -541,6 +542,7 @@ export default function PanelCandidatos() {
                 busy={busyId === row.id}
                 puedeEditar={isLoggedIn}
                 onDescartar={() => handleDescartar(row)}
+                onPasarARevision={() => handlePasarARevision(row)}
                 onVincular={(pedidoId, etiqueta, cerrarPedido, subestado) =>
                   handleVincular(row, pedidoId, etiqueta, cerrarPedido, subestado)
                 }
@@ -634,6 +636,7 @@ function FilaCandidato({
   categorias,
   onNuevaCategoria,
   onDescartar,
+  onPasarAVincular,
   onCargar,
 }: {
   row: CandidatoCorreo;
@@ -642,6 +645,7 @@ function FilaCandidato({
   categorias: string[];
   onNuevaCategoria: (categoria: string) => void;
   onDescartar: () => void;
+  onPasarAVincular: () => void;
   onCargar: (campos: SolicitudInput) => void;
 }) {
   const [nombre, setNombre] = useState(
@@ -729,6 +733,15 @@ function FilaCandidato({
               className="whitespace-nowrap rounded-md border border-[var(--border-2)] px-3 py-1.5 text-sm text-[var(--muted-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
             >
               Descartar
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onPasarAVincular}
+              title='No es un pedido nuevo: es una respuesta o repregunta sobre un pedido ya cargado — pasarlo a "Respuestas para vincular"'
+              className="whitespace-nowrap rounded-md border border-[var(--border-2)] px-3 py-1.5 text-sm text-[var(--muted-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+            >
+              Pasar a vincular
             </button>
           </div>
         )}
@@ -901,12 +914,14 @@ function FilaRespuesta({
   busy,
   puedeEditar,
   onDescartar,
+  onPasarARevision,
   onVincular,
 }: {
   row: CandidatoCorreo;
   busy: boolean;
   puedeEditar: boolean;
   onDescartar: () => void;
+  onPasarARevision: () => void;
   onVincular: (
     pedidoId: string,
     etiqueta: string,
@@ -1170,6 +1185,18 @@ function FilaRespuesta({
             >
               Descartar
             </button>
+            {/* Un correo ENVIADO nunca es un pedido nuevo. */}
+            {row.direccion !== "saliente" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onPasarARevision}
+                title="Es un pedido de acceso nuevo, todavía no registrado — pasarlo a Nuevos pedidos de información"
+                className="whitespace-nowrap rounded-md border border-[var(--border-2)] px-3 py-1.5 text-sm text-[var(--muted-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+              >
+                Pasar a pedido nuevo
+              </button>
+            )}
             {seleccionado && (
               <span className="text-xs text-[var(--muted-3)]">
                 Se agrega a la línea de tiempo del pedido de {seleccionado.nombre_solicitante} (
