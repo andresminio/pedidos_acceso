@@ -1,6 +1,7 @@
 import PanelCandidatos from "@/components/PanelCandidatos";
 import PanelTabs from "@/components/PanelTabs";
 import Onboarding from "@/components/Onboarding";
+import SoloUeeda from "@/components/SoloUeeda";
 
 export default function Revision() {
   return (
@@ -41,7 +42,9 @@ export default function Revision() {
           <PanelTabs activa="revision" />
         </div>
       </header>
-      <PanelCandidatos />
+      <SoloUeeda>
+        <PanelCandidatos />
+      </SoloUeeda>
       <Onboarding />
     </main>
   );

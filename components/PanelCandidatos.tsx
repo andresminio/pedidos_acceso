@@ -10,7 +10,7 @@ import {
 } from "@/lib/categorias";
 import { SUBESTADOS_CERRADO } from "@/lib/types";
 import type { CandidatoCorreo, SolicitudInput } from "@/lib/types";
-import { textoCompacto } from "@/lib/texto";
+import { coincideBusqueda, palabrasBusqueda, textoCompacto } from "@/lib/texto";
 import { fechaCorta } from "@/lib/fechas";
 import CorreoBody from "@/components/CorreoBody";
 import { useAuth } from "@/lib/auth";
@@ -29,6 +29,10 @@ const AGREGAR_CATEGORIA = "__agregar_categoria__";
 // todo el tiempo. Ver README, sección 6.
 
 const DESCARTADOS_DIAS = 7;
+// Tope de filas que se traen del historial de descartados al buscar, y de
+// resultados que se muestran (si hay más, se pide afinar la búsqueda).
+const HISTORIAL_DESCARTADOS_MAX = 2000;
+const RESULTADOS_BUSQUEDA_MAX = 50;
 
 function anioCuatrimestre(fechaISO: string): { anio: number; cuatrimestre: 1 | 2 | 3 } {
   const d = new Date(fechaISO);
@@ -113,6 +117,13 @@ export default function PanelCandidatos() {
   const [verDescartados, setVerDescartados] = useState(false);
   const [descartados, setDescartados] = useState<CandidatoCorreo[]>([]);
   const [cargandoDescartados, setCargandoDescartados] = useState(false);
+  // Buscador dentro de "Ver descartados": la lista normal solo trae los
+  // últimos DESCARTADOS_DIAS días; al buscar se consulta TODO el historial
+  // de descartados (se pide una sola vez, y se filtra en el navegador sin
+  // distinguir mayúsculas ni acentos).
+  const [busquedaDescartados, setBusquedaDescartados] = useState("");
+  const [historialDescartados, setHistorialDescartados] = useState<CandidatoCorreo[] | null>(null);
+  const [cargandoHistorial, setCargandoHistorial] = useState(false);
 
   const [categorias, setCategorias] = useState<string[]>([]);
   useEffect(() => {
@@ -187,9 +198,67 @@ export default function PanelCandidatos() {
     setCargandoDescartados(false);
   }, [desdeIso]);
 
+  const cargarHistorialDescartados = useCallback(async () => {
+    setCargandoHistorial(true);
+    const { data, error } = await supabase
+      .from("candidatos_correo")
+      .select("*")
+      .eq("estado_revision", "descartado")
+      .order("fecha_correo", { ascending: false })
+      .limit(HISTORIAL_DESCARTADOS_MAX);
+    if (!error) setHistorialDescartados((data as CandidatoCorreo[]) ?? []);
+    setCargandoHistorial(false);
+  }, []);
+
+  // Al empezar a buscar, trae el historial completo (una sola vez por
+  // apertura del panel).
+  useEffect(() => {
+    if (
+      verDescartados &&
+      busquedaDescartados.trim().length >= 2 &&
+      historialDescartados === null &&
+      !cargandoHistorial
+    ) {
+      cargarHistorialDescartados();
+    }
+  }, [
+    verDescartados,
+    busquedaDescartados,
+    historialDescartados,
+    cargandoHistorial,
+    cargarHistorialDescartados,
+  ]);
+
+  const palabrasDescartados = useMemo(
+    () => palabrasBusqueda(busquedaDescartados),
+    [busquedaDescartados]
+  );
+  const buscandoDescartados =
+    palabrasDescartados.length > 0 && busquedaDescartados.trim().length >= 2;
+  const resultadosDescartados = useMemo(() => {
+    if (!buscandoDescartados || !historialDescartados) return [];
+    return historialDescartados
+      .filter((d) =>
+        coincideBusqueda(palabrasDescartados, [
+          d.asunto,
+          d.remitente,
+          d.destinatario,
+          d.nombre_solicitante,
+          d.cuerpo_resumen,
+        ])
+      )
+      .slice(0, RESULTADOS_BUSQUEDA_MAX);
+  }, [buscandoDescartados, historialDescartados, palabrasDescartados]);
+
   async function toggleVerDescartados() {
     const abrir = !verDescartados;
     setVerDescartados(abrir);
+    if (!abrir) {
+      // Al cerrar se limpia la búsqueda y el historial cacheado, así la
+      // próxima vez que se abra no queda desactualizado.
+      setBusquedaDescartados("");
+      setHistorialDescartados(null);
+    }
     // Siempre se vuelve a pedir al abrir (no cachear): si quedó abierto en
     // una sesión previa y mientras tanto se descartó algo nuevo, la lista
     // vieja quedaría desactualizada aunque el contador de arriba sí se
@@ -229,6 +298,7 @@ export default function PanelCandidatos() {
       return;
     }
     setDescartados((prev) => prev.filter((d) => d.id !== row.id));
+    setHistorialDescartados((prev) => (prev ? prev.filter((d) => d.id !== row.id) : prev));
     await load();
   }
 
@@ -253,6 +323,7 @@ export default function PanelCandidatos() {
       return;
     }
     setDescartados((prev) => prev.filter((d) => d.id !== row.id));
+    setHistorialDescartados((prev) => (prev ? prev.filter((d) => d.id !== row.id) : prev));
     await load();
   }
 
@@ -495,6 +566,41 @@ export default function PanelCandidatos() {
 
       {verDescartados && (
         <div className="mt-3 space-y-2">
+          <input
+            type="text"
+            value={busquedaDescartados}
+            onChange={(e) => setBusquedaDescartados(e.target.value)}
+            placeholder="Buscar en todos los descartados (asunto, remitente, nombre…)"
+            className="input w-full"
+          />
+          {buscandoDescartados ? (
+            <>
+              {cargandoHistorial && (
+                <p className="text-sm text-[var(--muted-3)]">Buscando…</p>
+              )}
+              {!cargandoHistorial && historialDescartados && resultadosDescartados.length === 0 && (
+                <p className="text-sm text-[var(--muted-3)]">
+                  No hay descartados que coincidan con la búsqueda.
+                </p>
+              )}
+              {resultadosDescartados.length >= RESULTADOS_BUSQUEDA_MAX && (
+                <p className="text-xs text-[var(--muted-3)]">
+                  Mostrando los primeros {RESULTADOS_BUSQUEDA_MAX} resultados — afiná la búsqueda para ver otros.
+                </p>
+              )}
+              {resultadosDescartados.map((d) => (
+                <FilaDescartado
+                  key={d.id}
+                  row={d}
+                  busy={busyId === d.id}
+                  puedeEditar={isLoggedIn}
+                  onPasarARevision={() => handlePasarARevision(d)}
+                  onPasarAVincular={() => handlePasarAVincular(d)}
+                />
+              ))}
+            </>
+          ) : (
+            <>
           {cargandoDescartados && (
             <p className="text-sm text-[var(--muted-3)]">Cargando…</p>
           )}
@@ -513,6 +619,8 @@ export default function PanelCandidatos() {
               onPasarAVincular={() => handlePasarAVincular(d)}
             />
           ))}
+            </>
+          )}
         </div>
       )}
     </div>

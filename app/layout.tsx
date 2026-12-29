@@ -36,7 +36,10 @@ export default function RootLayout({
             <LoginButton />
             <CalculadoraPlazosButton />
             <ThemeToggle />
-            {children}
+            {/* Los botones flotantes (fijos a la derecha, ~68px de ancho) tapaban
+                el contenido en ventanas angostas (ej. con un panel lateral
+                abierto): se reserva ese margen hasta pantallas xl. */}
+            <div className="pr-[4.5rem] xl:pr-0">{children}</div>
           </AuthProvider>
         </ThemeProvider>
       </body>

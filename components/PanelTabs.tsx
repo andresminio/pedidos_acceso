@@ -3,12 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth";
 
 export default function PanelTabs({
   activa,
 }: {
   activa: "registro" | "revision" | "resumen";
 }) {
+  // "En revisión" es solo para UEEDA (los que iniciaron sesión): para el
+  // resto ni se muestra la pestaña ni se piden sus contadores.
+  const { isLoggedIn } = useAuth();
   const [totalRegistro, setTotalRegistro] = useState<number | null>(null);
   const [totalRevision, setTotalRevision] = useState<number | null>(null);
 
@@ -18,13 +22,15 @@ export default function PanelTabs({
         supabase
           .from("pedidos_solicitudes")
           .select("id", { count: "exact", head: true }),
-        supabase
-          .from("candidatos_correo")
-          .select("id", { count: "exact", head: true })
-          .eq("estado_revision", "pendiente"),
+        isLoggedIn
+          ? supabase
+              .from("candidatos_correo")
+              .select("id", { count: "exact", head: true })
+              .eq("estado_revision", "pendiente")
+          : Promise.resolve(null),
       ]);
       setTotalRegistro(registro.count ?? 0);
-      setTotalRevision(revision.count ?? 0);
+      setTotalRevision(revision ? (revision.count ?? 0) : null);
     }
 
     cargarContadores();
@@ -32,7 +38,7 @@ export default function PanelTabs({
     // quede desactualizado mientras la app queda abierta en segundo plano.
     const intervalo = setInterval(cargarContadores, 60_000);
     return () => clearInterval(intervalo);
-  }, []);
+  }, [isLoggedIn]);
 
   // Badge API: muestra la cantidad de pendientes en "En revisión" sobre el
   // ícono de la app (taskbar/dock), cuando está instalada como PWA (ver
@@ -54,12 +60,14 @@ export default function PanelTabs({
 
   return (
     <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1">
-      <Tab
-        href="/revision"
-        activo={activa === "revision"}
-        label="En revisión"
-        contador={totalRevision}
-      />
+      {isLoggedIn && (
+        <Tab
+          href="/revision"
+          activo={activa === "revision"}
+          label="En revisión"
+          contador={totalRevision}
+        />
+      )}
       <Tab href="/" activo={activa === "registro"} label="Ingresados" contador={totalRegistro} />
       <Tab href="/resumen" activo={activa === "resumen"} label="Resumen" contador={null} />
     </div>
